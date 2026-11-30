@@ -1,0 +1,53 @@
+name: Pipeline
+on:
+  push:
+    branches: [pipeline-demo]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17", cache: maven}
+      - run: mvn -B verify
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17", cache: maven}
+      - run: mvn -B package dependency:copy-dependencies -DskipTests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payroll
+          path: |
+            target/payroll-1.0.0.jar
+            target/dependency/
+
+  smoke:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: payroll}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - name: Run the jar, and check what it prints
+        run: |
+          java -cp "payroll-1.0.0.jar:dependency/*" \
+            com.codera.payroll.PayrollApp | tee out.txt
+          grep -q '"name":"anu"' out.txt
+
+  deploy:
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: payroll}
+      - run: sha256sum payroll-1.0.0.jar
+      - name: Deploy to staging
+        run: echo "deploying with token ${{ secrets.DEPLOY_TOKEN }}"
